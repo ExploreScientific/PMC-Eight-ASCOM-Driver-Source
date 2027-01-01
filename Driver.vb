@@ -170,6 +170,20 @@
 '                          commands succeed on the first try (~35ms) and WiFi is smooth. The drop is
 '                          the mount/ESP needing a brief gap after it finishes a reply before the
 '                          next command; envision (raw 54372) avoids it, this paces the AT path.
+'  01-JAN-2027  WEM        Fixed the meridian sync flip. SyncToTarget used to pick the pier from the
+'                          hour angle of the solve (SlewDestinationSideOfPier + the HA-sign fold in
+'                          RA_to_MotorCounts), so a plate-solve sync a few minutes across the meridian
+'                          from the tube wrote counts for the OTHER pier and the next GoTo swung the
+'                          mount upside down (ASIAIR/NINA/SGP re-centre). Sync now reads the RA and DEC
+'                          counts first, keeps the DEC fold whose count has the same sign as the current
+'                          DEC count (the pier the tube is on; the sign, not the pier labels, so it is the
+'                          same in both hemispheres), folds RA for that same pier with
+'                          RA_to_MotorCounts_ForDecSign (the inverse of MotorCounts_to_RA) and writes RA
+'                          as current + the wrapped delta. Backstop: a sync that would move RA > 1h or
+'                          DEC > 10 deg is a pier mix-up, not a pointing correction - it is refused,
+'                          nothing is written, and it is logged. ScottyMount/MSRO keep their fold and
+'                          get the backstop only. Slews are unchanged. Same rule as the ESP32 Alpaca
+'                          firmware (proven on the mount 2026-12-07) and N. Dunmore's v3.2.1.
 '--------------------------------------------------------------------------------------------------------
 '
 '
@@ -2912,13 +2926,32 @@ Public Class Telescope
         Dim DECCommand As String
         Dim RAReceived As String
         Dim DECReceived As String
+        Dim SyncRefused As Boolean = False
 
         Try
             If IsConnected Then
                 'check to see if parked first and throw error if so...
                 If Not AtPark Then
-                    RACounts = RA_to_MotorCounts(TargetRightAscension)
-                    DECCounts = DEC_to_MotorCounts(TargetDeclination, SlewDestinationSideOfPier(TargetRightAscension, TargetDeclination))
+                    '01-JAN-2027 WEM: fold on the pier the tube is on, read from the mount BEFORE writing.
+                    'Never from the hour angle of the solve (see ComputeSyncCounts).
+                    Dim CurRACounts As Int32 = GetRAMotorPosition()
+                    Dim CurDECCounts As Int32 = GetDECMotorPosition()
+                    Dim LST As Double = SiderealTime
+                    Dim DeltaRA As Int64
+                    Dim DeltaDEC As Int64
+                    Dim Note As String = ""
+                    Dim Ok As Boolean = ComputeSyncCounts(TargetRightAscension, TargetDeclination, LST,
+                                                          CurRACounts, CurDECCounts,
+                                                          RACounts, DECCounts, DeltaRA, DeltaDEC, Note)
+                    TL.LogMessage("SyncToTarget", "Target RA " & TargetRightAscension.ToString & " DEC " & TargetDeclination.ToString &
+                                  " LST " & LST.ToString & " | current RA " & CurRACounts.ToString & " DEC " & CurDECCounts.ToString &
+                                  " -> new RA " & RACounts.ToString & " DEC " & DECCounts.ToString &
+                                  " | delta RA " & DeltaRA.ToString & " DEC " & DeltaDEC.ToString & " | " & Note)
+                    If Not Ok Then
+                        SyncRefused = True
+                        TL.LogMessage("SyncToTarget", "REFUSED, nothing written: " & Note)
+                        Throw New ASCOM.InvalidOperationException("SyncToTarget refused: " & Note)
+                    End If
                     RACommand = "ESSp0" & Mid(RACounts.ToString("X8"), 3, 6) & "!"
                     DECCommand = "ESSp1" & Mid(DECCounts.ToString("X8"), 3, 6) & "!"
                     'send command to SYNC to target position
@@ -2937,6 +2970,8 @@ Public Class Telescope
                     Throw New ASCOM.ParkedException("SyncToTarget")
                 End If
             End If
+        Catch ex As ASCOM.InvalidOperationException When SyncRefused
+            Throw   'keep the refusal's reason for the client
         Catch ex As Exception
             TL.LogMessage("SyncToTarget", "Invalid Operation")
             Throw New ASCOM.InvalidOperationException("SyncToTarget")
@@ -3619,6 +3654,107 @@ Public Class Telescope
 
         TL.LogMessage("RA_to_MotorCounts", "Motor Counts " & MotorCounts.ToString)
         Return MotorCounts
+    End Function
+
+    '01-JAN-2027 WEM: pier-aware RA fold, for sync only. Folds RA for the pier given by the sign of
+    'the DEC count (DecCountNonNeg = DEC count >= 0), exactly the inverse of MotorCounts_to_RA:
+    '  north, DEC >= 0: HA = angle - 6  ->  angle = HA + 6      north, DEC < 0: angle = HA - 6
+    '  south, DEC >= 0: HA = -(angle - 6) -> angle = -(HA - 6)   south, DEC < 0: angle = -(HA + 6)
+    'ScottyMount / MSRO have no fold: angle = HA (negated in the south), as RA_to_MotorCounts.
+    'Slews keep RA_to_MotorCounts, which folds on the HA sign on purpose.
+    Public Function RA_to_MotorCounts_ForDecSign(RA_value As Double, LST As Double, DecCountNonNeg As Boolean) As Int32
+        Dim HourAngle As Double = LST - RA_value
+        Dim MotorAngle As Double
+
+        If HourAngle > 12 Then
+            HourAngle = HourAngle - 24
+        ElseIf HourAngle <= -12 Then
+            HourAngle = HourAngle + 24
+        End If
+
+        If ScottyMount Or MSROMount Then
+            MotorAngle = HourAngle
+        ElseIf Telescope.SiteLatitudeValue >= 0.00 Then
+            If DecCountNonNeg Then
+                MotorAngle = HourAngle + 6
+            Else
+                MotorAngle = HourAngle - 6
+            End If
+        Else
+            'south: the pairing flips before the negation below (see MotorCounts_to_RA)
+            If DecCountNonNeg Then
+                MotorAngle = HourAngle - 6
+            Else
+                MotorAngle = HourAngle + 6
+            End If
+        End If
+        If Telescope.SiteLatitudeValue < 0.00 Then
+            MotorAngle = -1.0 * MotorAngle
+        End If
+
+        Return CInt(MotorAngle * Telescope.MountRACounts / 24)
+    End Function
+
+    '01-JAN-2027 WEM: the sync counts. Pure: no mount I/O, so it can be checked offline.
+    'A GEM reaches one RA/DEC at two motor positions, one per pier. Near the meridian the solve can
+    'land on the far side of HA = 0 from the tube, so the pier MUST come from the current DEC count,
+    'never from the solve's hour angle. Both DEC folds are computed and the one whose count has the
+    'same sign as the current DEC count is kept - the raw sign, not the pier labels, because the
+    'labels swap meaning in the southern hemisphere DEC maths. RA is folded for that same pier and
+    'written as current + the delta wrapped round the RA circle.
+    'Returns False (write nothing) if RA would move > 1h or DEC > 10 deg: that is a pier mix-up.
+    Public Function ComputeSyncCounts(TargetRA As Double, TargetDEC As Double, LST As Double,
+                                      CurRACounts As Int32, CurDECCounts As Int32,
+                                      ByRef NewRACounts As Int32, ByRef NewDECCounts As Int32,
+                                      ByRef DeltaRA As Int64, ByRef DeltaDEC As Int64,
+                                      ByRef Note As String) As Boolean
+        Dim CurNonNeg As Boolean = (CurDECCounts >= 0)
+        Dim RAFull As Int64 = CLng(Telescope.MountRACounts)
+        Dim MaxRA As Int64 = CLng(Telescope.MountRACounts) \ 24
+        Dim MaxDEC As Int64 = CLng(Telescope.MountDECCounts) \ 36
+
+        If ScottyMount Or MSROMount Then
+            'no pier flip: keep the existing fold (DEC ignores the pier on these mounts)
+            NewDECCounts = DEC_to_MotorCounts(TargetDEC, PierSide.pierEast)
+            NewRACounts = RA_to_MotorCounts_ForDecSign(TargetRA, LST, CurNonNeg)
+            Note = "EQ/fork mount, no pier fold"
+        Else
+            Dim DecA As Int32 = DEC_to_MotorCounts(TargetDEC, PierSide.pierEast)
+            Dim DecB As Int32 = DEC_to_MotorCounts(TargetDEC, PierSide.pierWest)
+            If (DecA >= 0) = CurNonNeg Then
+                NewDECCounts = DecA
+            Else
+                NewDECCounts = DecB
+            End If
+            'exactly at the pole both folds are 0; keep the tube's sign so the RA fold read back by
+            'MotorCounts_to_RA (which uses the new DEC sign) is the one written
+            If NewDECCounts = 0 AndAlso Not CurNonNeg Then
+                NewDECCounts = -1
+            End If
+            NewRACounts = RA_to_MotorCounts_ForDecSign(TargetRA, LST, CurNonNeg)
+            If CurNonNeg Then
+                Note = "DEC count >= 0 (ASCOM " & If(Telescope.SiteLatitudeValue >= 0, "pierWest", "pierEast") & "), pier kept"
+            Else
+                Note = "DEC count < 0 (ASCOM " & If(Telescope.SiteLatitudeValue >= 0, "pierEast", "pierWest") & "), pier kept"
+            End If
+        End If
+
+        'RA is a circle: take the shortest way round and write it relative to the current count
+        DeltaRA = CLng(NewRACounts) - CLng(CurRACounts)
+        If RAFull > 0 Then
+            DeltaRA = DeltaRA Mod RAFull
+            If DeltaRA > RAFull \ 2 Then DeltaRA -= RAFull
+            If DeltaRA < -(RAFull \ 2) Then DeltaRA += RAFull
+        End If
+        NewRACounts = CInt(CLng(CurRACounts) + DeltaRA)
+        DeltaDEC = CLng(NewDECCounts) - CLng(CurDECCounts)
+
+        If Math.Abs(DeltaRA) > MaxRA OrElse Math.Abs(DeltaDEC) > MaxDEC Then
+            Note = Note & "; moves RA " & DeltaRA.ToString & " (max " & MaxRA.ToString & "), DEC " &
+                   DeltaDEC.ToString & " (max " & MaxDEC.ToString & ") - a pier-fold disagreement, not a pointing correction"
+            Return False
+        End If
+        Return True
     End Function
 
     Public Function MotorCounts_to_RA(MC_value As Int32) As Double

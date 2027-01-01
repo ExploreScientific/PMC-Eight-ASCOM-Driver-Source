@@ -1,5 +1,15 @@
 # Release Notes
 
+## Unreleased: meridian sync fix
+
+From Wes McDonald. Version number and installer left to Explore Scientific.
+
+- **Fixed: a sync near the meridian could flip the mount.** `SyncToTarget` chose the pier from the plate solve's hour angle. When a solve landed a few minutes across the meridian from the tube, which is common just after a meridian flip, the sync wrote motor counts for the other pier, and the next GoTo swung the mount over. ASIAIR, NINA and SGP re-centring hit this.
+- **Sync now keeps the pier the tube is on.** It reads it from the current DEC motor count, then folds RA and DEC for that pier. This is the same rule as the ESP32 Alpaca firmware and Nigel Dunmore's ES_PMC8_ALPACA v3.2.1.
+- **New backstop.** A sync that would move RA more than 1 h or DEC more than 10° is refused, and nothing is written.
+- **Unchanged:** slews, `SideOfPier` and `DestinationSideOfPier`.
+- **Tests:** `tools/SyncFoldCheck` is an offline check (124/124). The results and the procedure are in `docs/meridian-sync-fix/`.
+
 ## 6.0.0.3
 
 Syncs Wes McDonald's WiFi/TCP pacing fix from the public `wifi-fix` branch.
