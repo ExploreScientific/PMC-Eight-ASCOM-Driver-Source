@@ -1,0 +1,117 @@
+name: Stage PMC-Eight installer rebuild
+
+on:
+  push:
+    branches:
+      - staging/installer-rebuild-2027-01-01
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the current approved source snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: 1b63403d79004ea71aee0cc1d19caf2fd0c76563
+          persist-credentials: false
+
+      - name: Prepare isolated build dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'pmc8-build-tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-NugetPackage([string]$Id, [string]$Version, [string]$Destination) {
+            $archive = Join-Path $tools "$Id.$Version.zip"
+            Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$($Id.ToLowerInvariant())/$Version/$($Id.ToLowerInvariant()).$Version.nupkg" -OutFile $archive
+            Expand-Archive $archive -DestinationPath $Destination -Force
+          }
+          $ascom = Join-Path $tools 'ascom'
+          $framework = Join-Path $tools 'framework'
+          Get-NugetPackage 'ASCOM.Platform' '6.5.2' $ascom
+          Get-NugetPackage 'Microsoft.NETFramework.ReferenceAssemblies.net452' '1.0.3' $framework
+          Get-NugetPackage 'MathNet.Numerics.Signed' '4.12.0' (Join-Path $env:GITHUB_WORKSPACE 'packages\MathNet.Numerics.Signed.4.12.0')
+          $refs = Join-Path $tools 'refs'
+          New-Item -ItemType Directory -Force $refs | Out-Null
+          Copy-Item "$ascom\lib\net40\*.dll" $refs
+          Copy-Item "$framework\build\.NETFramework\v4.5.2\*.dll" $refs
+          Copy-Item '.\packages\MathNet.Numerics.Signed.4.12.0\lib\net40\MathNet.Numerics.dll' $refs
+          $resources = 'C:\Program Files (x86)\ASCOM\Platform 6 Developer Components\Installer Generator\Resources'
+          New-Item -ItemType Directory -Force $resources | Out-Null
+          Invoke-WebRequest 'https://raw.githubusercontent.com/ASCOMInitiative/ASCOMPlatform/v6.6SP2Release/Driver%20Inst/InstallerGen/Graphics/WizardImage.bmp' -OutFile "$resources\WizardImage.bmp"
+          Invoke-WebRequest 'https://raw.githubusercontent.com/ASCOMInitiative/ASCOMPlatform/v6.6SP2Release/Driver%20Inst/InstallerGen/License/CreativeCommons.txt' -OutFile "$resources\CreativeCommons.txt"
+          $innoInstaller = Join-Path $tools 'innosetup-6.2.2.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_2_2/innosetup-6.2.2.exe' -OutFile $innoInstaller
+          $innoDir = Join-Path $tools 'inno-6.2.2'
+          $process = Start-Process $innoInstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/SP-', '/NORESTART', "/DIR=$innoDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup installation failed: $($process.ExitCode)" }
+          if (!(Test-Path "$innoDir\ISCC.exe")) { throw 'Inno Setup compiler is missing' }
+          "PMC8_TOOLS=$tools" >> $env:GITHUB_ENV
+          "PMC8_REFS=$refs" >> $env:GITHUB_ENV
+          "PMC8_FRAMEWORK_ROOT=$framework\build\" >> $env:GITHUB_ENV
+          "PMC8_ISCC=$innoDir\ISCC.exe" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force '.\staged-build' | Out-Null
+
+      - name: Rebuild the driver from source without registering it
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild was not found' }
+          & $msbuild '.\PMC8_DRV1.sln' /t:Rebuild /p:Configuration=Release '/p:Platform=Any CPU' /p:SignAssembly=false /p:RegisterForComInterop=false /p:SkipAscomRegistration=true "/p:TargetFrameworkRootPath=$env:PMC8_FRAMEWORK_ROOT" "/p:FrameworkPathOverride=$env:PMC8_REFS" "/p:AssemblySearchPaths=$env:PMC8_REFS" "/p:VBRuntime=$env:PMC8_REFS\Microsoft.VisualBasic.dll" /m '/bl:staged-build\driver-build.binlog' '/flp:logfile=staged-build\driver-build.log;verbosity=normal'
+          if ($LASTEXITCODE -ne 0) { throw "Driver build failed: $LASTEXITCODE" }
+          $dll = Resolve-Path '.\bin\Release\ASCOM.ES_PMC8.Telescope.dll'
+          $assembly = [Reflection.AssemblyName]::GetAssemblyName($dll)
+          if ($assembly.Version.ToString() -ne '6.0.0.3') { throw "Unexpected driver assembly version: $($assembly.Version)" }
+          if ((git rev-parse HEAD).Trim() -ne '1b63403d79004ea71aee0cc1d19caf2fd0c76563') { throw 'Wrong source commit' }
+          if (git status --porcelain --untracked-files=no) { throw 'Tracked source files changed during the build' }
+          Copy-Item $dll '.\staged-build\'
+
+      - name: Run Inno Setup and stage a dated installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = (Resolve-Path '.\staged-build').Path
+          $filename = 'ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.3-Rebuild-20270101-Setup'
+          & $env:PMC8_ISCC "/O$output" "/F$filename" '.\installer\ExploreScientific-PMC-Eight-ASCOM-Driver.iss' 2>&1 | Tee-Object '.\staged-build\inno-build.log'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+          $exe = Join-Path $output "$filename.exe"
+          if (!(Test-Path $exe)) { throw 'The setup executable was not produced' }
+          $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          if ($info.FileVersion -ne '6.0.0.3') { throw "Unexpected setup version: $($info.FileVersion)" }
+          $manifest = [ordered]@{
+            source_repository = 'https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source'
+            source_commit = (git rev-parse HEAD).Trim()
+            build_time_utc = [DateTime]::UtcNow.ToString('o')
+            build_runner = 'GitHub Actions windows-2022'
+            build_run = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            inno_setup_version = '6.2.2'
+            driver_version = '6.0.0.3'
+            ascom_reference_package = 'ASCOM.Platform 6.5.2 (ASCOM Platform 6.5 SP1 assemblies; references only)'
+            framework_reference_package = 'Microsoft.NETFramework.ReferenceAssemblies.net452 1.0.3'
+            source_files_modified = $false
+            published_release_modified = $false
+            installed_or_hardware_tested = $false
+            installer = [ordered]@{ name = [IO.Path]::GetFileName($exe); size_bytes = (Get-Item $exe).Length; sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() }
+            driver = [ordered]@{ name = 'ASCOM.ES_PMC8.Telescope.dll'; sha256 = (Get-FileHash '.\bin\Release\ASCOM.ES_PMC8.Telescope.dll' -Algorithm SHA256).Hash.ToLowerInvariant() }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content '.\staged-build\build-manifest.json' -Encoding utf8
+          Get-ChildItem '.\staged-build\*.exe', '.\staged-build\*.dll' | ForEach-Object {
+            $hash = Get-FileHash $_.FullName -Algorithm SHA256
+            "$($hash.Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content '.\staged-build\SHA256SUMS.txt' -Encoding ascii
+          Copy-Item '.\installer\ExploreScientific-PMC-Eight-ASCOM-Driver.iss' '.\staged-build\'
+
+      - name: Save staged build files only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PMC-Eight-ASCOM-6.0.0.3-staged-rebuild-20270101
+          path: staged-build/
+          if-no-files-found: error
+          retention-days: 90
