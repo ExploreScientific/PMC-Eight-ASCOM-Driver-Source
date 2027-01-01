@@ -13,7 +13,7 @@ The stable [Quickstart download](https://github.com/ExploreScientific/PMC-Eight-
 
 The automated publication and validation succeeded in [Actions run 53178856348](https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/actions/runs/53178856348). The latest driver release remains v6.0.0.4. [Machine-readable validation](https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/releases/download/pmc-eight-quickstart/QUICKSTART-REFRESH-20270101.json).
 
-## Website revision prepared — publication pending Shopify access
+## Website revision published
 
 `pmc-eight-downloads-20270101.html` is the complete replacement Shopify page body for the existing [PMC-Eight downloads page](https://explorescientific.com/pages/software-and-downloads-for-pmc-eight-system). `downloads-page-changes.diff` shows the precise changes.
 
@@ -24,7 +24,7 @@ The automated publication and validation succeeded in [Actions run 53178856348](
 - Clarifies the Windows ASCOM scope and the difference between bundled UFCT 1.3 and standalone UFCT 2.1.
 - Preserves page CSS, JavaScript and section IDs.
 
-The website editor currently requires a Shopify sign-in, and no Shopify connection is available. The HTML is staged for application after access is connected; this report does not claim the live webpage has been updated. Re-read the current Shopify page before applying and preserve any intervening changes.
+Published January 1, 2027 through the authorized Shopify account. The live downloads page was verified in the browser: the page date, ASCOM 6.0.0.4 description, direct installer/release-note/checksum links, Quickstart size and dated checksum, and expanded Quickstart README all show the updated content. The existing CSS, JavaScript and section IDs were preserved.
 
 ## Verification limits
 
