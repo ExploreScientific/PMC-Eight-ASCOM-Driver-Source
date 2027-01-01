@@ -83,7 +83,8 @@ jobs:
           $exe = Join-Path $output "$filename.exe"
           if (!(Test-Path $exe)) { throw 'The setup executable was not produced' }
           $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-          if ($info.FileVersion -ne '6.0.0.3') { throw "Unexpected setup version: $($info.FileVersion)" }
+          $numericVersion = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
+          if ($numericVersion -ne '6.0.0.3') { throw "Unexpected setup version: $numericVersion" }
           $manifest = [ordered]@{
             source_repository = 'https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source'
             source_commit = (git rev-parse HEAD).Trim()
