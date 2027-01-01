@@ -12,7 +12,9 @@ https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/releases/late
 
 Download the setup executable from the latest release assets:
 
-`ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.3-Setup.exe`
+[ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe](https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/releases/download/v6.0.0.4/ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe)
+
+Version 6.0.0.4 fixes unintended pier changes following plate-solve syncs near the meridian.
 
 ## Requirements
 

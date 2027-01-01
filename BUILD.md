@@ -44,7 +44,7 @@ After the Release DLL is built:
 The setup executable is created at:
 
 ```text
-dist\ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.3-Setup.exe
+dist\ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe
 ```
 
 ## Installer Payload
