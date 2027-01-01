@@ -7,141 +7,44 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 jobs:
   publish:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 10
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Check out the official release source
-        uses: actions/checkout@v4
-        with:
-          ref: aaae90e759406ed7671fc8034b0f4fe7ba728b26
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Retrieve the approved and tested installer
-        uses: actions/download-artifact@v4
-        with:
-          name: PMC-Eight-ASCOM-6.0.0.4-PR4-staged-20270101
-          run-id: 53172131784
-          github-token: ${{ github.token }}
-          path: approved-build
-
-      - name: Verify provenance and prepare release assets
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $official = 'aaae90e759406ed7671fc8034b0f4fe7ba728b26'
-          $staged = 'e82c3e34e9a2370b66013a3da58d68e8d5af718b'
-          $expectedHash = '0fb3ebb0ca834e81892d085b573e66052c66c502cd1223349448156857abc244'
-          if ((git rev-parse HEAD).Trim() -ne $official) { throw 'Wrong official source commit' }
-          $allowed = @('README.md', 'BUILD.md', 'RELEASE_NOTES.md', '.github/workflows/staged-pr4-installer.yml')
-          $differences = @(git diff --name-only $staged $official)
-          if ($LASTEXITCODE -ne 0) { throw 'Source comparison failed' }
-          foreach ($file in $differences) {
-            if ($file -notin $allowed) { throw "Untested source change since staged build: $file" }
-          }
-          $manifest = Get-Content '.\approved-build\build-manifest.json' -Raw | ConvertFrom-Json
-          if ($manifest.source_commit -ne $staged -or $manifest.pr_source_commit -ne 'ff361a3951b649c16ae5fc958aada8bdcf276cf8') { throw 'Unexpected build provenance' }
-          if ($manifest.driver_version -ne '6.0.0.4') { throw 'Unexpected driver version' }
-          if (!(Select-String '.\approved-build\offline-tests.log' -Pattern '124 passed, 0 failed' -Quiet)) { throw 'Offline test result is missing' }
-          $inputInstaller = Join-Path '.\approved-build' $manifest.installer.name
-          if ((Get-FileHash $inputInstaller -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) { throw 'Approved installer hash mismatch' }
-          if ((Get-FileHash '.\approved-build\ASCOM.ES_PMC8.Telescope.dll' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '16ab9865ad2fce7a24e3263385275ae8e60c224ce7fb330c01e39da5765aab31') { throw 'Approved DLL hash mismatch' }
-          $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $inputInstaller))
-          $version = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
-          if ($version -ne '6.0.0.4') { throw 'Setup version mismatch' }
-          New-Item -ItemType Directory -Force '.\release-assets' | Out-Null
-          $filename = 'ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe'
-          Copy-Item $inputInstaller (Join-Path '.\release-assets' $filename)
-          $publication = [ordered]@{
-            release_tag = 'v6.0.0.4'
-            official_source_commit = $official
-            original_build_commit = $staged
-            pr_number = 4
-            pr_merge_commit = '053514550ddcc48d2018d97d2130e78a357a6aba'
-            original_build_run = 'https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/actions/runs/53172131784'
-            original_artifact_id = 18413569913
-            promotion_run = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-            promoted_at_utc = [DateTime]::UtcNow.ToString('o')
-            driver_and_installer_inputs_identical_to_tested_build = $true
-            renamed_without_rebuilding = $true
-            installer = [ordered]@{ name = $filename; sha256 = $expectedHash; size_bytes = (Get-Item (Join-Path '.\release-assets' $filename)).Length }
-            original_build = $manifest
-          }
-          $publication | ConvertTo-Json -Depth 8 | Set-Content '.\release-assets\BUILD-MANIFEST-6.0.0.4.json' -Encoding utf8
-          $report = @(
-            '# PMC-Eight ASCOM Driver 6.0.0.4: release build report',
-            '',
-            'Wes McDonald''s PR #4 was merged and closed. Version 6.0.0.4 promotes the installer previously built and validated on January 1, 2027.',
-            '',
-            "Official source commit: $official",
-            "Original build commit: $staged",
-            'Driver source, assembly version metadata, project resources, installer instructions, and support payload are identical to the approved staged build. Only README, build/release documentation, and the staging workflow differ between the source snapshots.',
-            '',
-            'Verification: 124 offline checks passed; Visual Studio MSBuild 17.14.60 compiled the driver with zero warnings and zero errors; Inno Setup 6.2.2 created the installer; independent extracted-payload checks verified all 12 installed files and the embedded DLL. All support files match the prior published installer.',
-            '',
-            'The release executable has the standard release filename. Renaming did not change its bytes or checksum.',
-            "Installer SHA256: $expectedHash",
-            'Driver DLL SHA256: 16ab9865ad2fce7a24e3263385275ae8e60c224ce7fb330c01e39da5765aab31',
-            '',
-            'No installation, uninstallation, COM-registration, ConformU, or physical motor test was repeated during this build and publication session. The author reports passing ConformU sync tests and simulated-sky flip tests using a real controller board without motors; the full ConformU run was not completed.',
-            '',
-            'Changes: retain the current DEC-count sign/pier during sync; fold RA for that same pier; take the shortest wrapped RA correction; refuse sync corrections over 1 h RA or 10 degrees DEC before either count write; add detailed sync logging and offline tests.',
-            '',
-            'Build logs: https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/actions/runs/53172131784',
-            'PR: https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/pull/4',
-            'Version 6.0.0.3 remains available in release history.'
-          )
-          $report | Set-Content '.\release-assets\BUILD-REPORT-6.0.0.4.md' -Encoding utf8
-          Get-ChildItem '.\release-assets' -File | Sort-Object Name | ForEach-Object {
-            $hash = Get-FileHash $_.FullName -Algorithm SHA256
-            "$($hash.Hash.ToLowerInvariant())  $($_.Name)"
-          } | Set-Content '.\release-assets\SHA256SUMS.txt' -Encoding ascii
-          $notes = Get-Content '.\RELEASE_NOTES.md' -Raw
-          $notes = ($notes -split '## 6\.0\.0\.4\r?\n', 2)[1]
-          $notes = ($notes -split '## 6\.0\.0\.3\r?\n', 2)[0]
-          $notes.Trim() | Set-Content '.\release-notes-6.0.0.4.md' -Encoding utf8
-
-      - name: Create the complete release as a draft
+      - name: Verify the complete approved draft and publish it by release ID
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = 'ExploreScientific/PMC-Eight-ASCOM-Driver-Source'
-          $existing = gh api "repos/$repo/releases" --paginate --jq '.[] | select(.tag_name == "v6.0.0.4") | .id'
-          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing releases' }
-          if ($existing) { throw 'A 6.0.0.4 release already exists; stopping to avoid replacing it' }
-          $tag = git ls-remote --tags origin refs/tags/v6.0.0.4
-          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing tags' }
-          if ($tag) { throw 'The release tag already exists; stopping to avoid changing it' }
-          $assets = @(Get-ChildItem '.\release-assets' -File | ForEach-Object { $_.FullName })
-          gh release create v6.0.0.4 @assets --repo $repo --draft --target aaae90e759406ed7671fc8034b0f4fe7ba728b26 --title 'PMC-Eight ASCOM Driver 6.0.0.4' --notes-file '.\release-notes-6.0.0.4.md'
-          if ($LASTEXITCODE -ne 0) { throw 'Draft creation or asset upload failed' }
-
-      - name: Publish the verified release and mark it Latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $repo = 'ExploreScientific/PMC-Eight-ASCOM-Driver-Source'
-          $release = gh api "repos/$repo/releases/tags/v6.0.0.4" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or !$release.draft) { throw 'The expected draft release is missing' }
-          if ($release.target_commitish -ne 'aaae90e759406ed7671fc8034b0f4fe7ba728b26') { throw 'Wrong release source commit' }
-          $expected = @('ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe', 'SHA256SUMS.txt', 'BUILD-REPORT-6.0.0.4.md', 'BUILD-MANIFEST-6.0.0.4.json')
-          if ($release.assets.Count -ne $expected.Count) { throw 'Unexpected release asset count' }
-          foreach ($name in $expected) {
-            if ($name -notin $release.assets.name) { throw "Missing release asset: $name" }
+          $release = gh api "repos/$repo/releases/506728375" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$release.draft) { throw 'The approved draft is missing or is already published' }
+          if ($release.tag_name -ne 'v6.0.0.4' -or $release.target_commitish -ne 'aaae90e759406ed7671fc8034b0f4fe7ba728b26') { throw 'Unexpected draft identity or source commit' }
+          $expected = @{
+            'ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe' = 'sha256:0fb3ebb0ca834e81892d085b573e66052c66c502cd1223349448156857abc244'
+            'SHA256SUMS.txt' = 'sha256:12d1ffae467eb5cd93c52b4caf781c41885d50d3018f1a9bc1c0c961abf57b92'
+            'BUILD-REPORT-6.0.0.4.md' = 'sha256:32929f907ccd12ad77c72932d2fa084a558d35afabfc9b7e60e31c9c58463d35'
+            'BUILD-MANIFEST-6.0.0.4.json' = 'sha256:155fa5008e50d2bb08d59bfc1010ffb4c602a7a6e303f6d7a3fd34f15b91cd2e'
+          }
+          if ($release.assets.Count -ne $expected.Count) { throw 'Wrong draft asset count' }
+          foreach ($asset in $release.assets) {
+            if (!$expected.ContainsKey($asset.name) -or $asset.digest -ne $expected[$asset.name]) { throw "Unapproved or modified asset: $($asset.name)" }
           }
           $installer = $release.assets | Where-Object name -eq 'ExploreScientific-PMC-Eight-ASCOM-Driver-6.0.0.4-Setup.exe'
-          if ($installer.size -ne 4589245) { throw 'Wrong uploaded installer size' }
-          if ($installer.digest -and $installer.digest -ne 'sha256:0fb3ebb0ca834e81892d085b573e66052c66c502cd1223349448156857abc244') { throw 'Wrong uploaded installer checksum' }
-          gh release edit v6.0.0.4 --repo $repo --draft=false --latest
-          if ($LASTEXITCODE -ne 0) { throw 'Publication failed' }
+          if ($installer.size -ne 4589245) { throw 'Wrong installer size' }
+          $pr = gh api "repos/$repo/pulls/4" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$pr.merged -or $pr.state -ne 'closed' -or $pr.merge_commit_sha -ne '053514550ddcc48d2018d97d2130e78a357a6aba') { throw 'PR #4 merge state is unexpected' }
+          $main = gh api "repos/$repo/git/ref/heads/main" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $main.object.sha -ne 'aaae90e759406ed7671fc8034b0f4fe7ba728b26') { throw 'Main changed after release verification' }
+          gh api --method PATCH "repos/$repo/releases/506728375" -F draft=false -f make_latest=true | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
           $latest = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $latest.tag_name -ne 'v6.0.0.4' -or $latest.draft -or $latest.prerelease) { throw 'Latest release verification failed' }
+          if ($LASTEXITCODE -ne 0 -or $latest.id -ne 506728375 -or $latest.tag_name -ne 'v6.0.0.4' -or $latest.draft -or $latest.prerelease) { throw 'Latest release verification failed' }
+          $tag = gh api "repos/$repo/git/ref/tags/v6.0.0.4" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $tag.object.sha -ne 'aaae90e759406ed7671fc8034b0f4fe7ba728b26') { throw 'Release tag does not point to the verified source' }
           Write-Output "Published $($latest.html_url)"
