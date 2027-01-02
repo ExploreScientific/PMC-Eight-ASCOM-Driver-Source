@@ -107,7 +107,7 @@ Partial Class AboutBox1
         Me.LabelVersion.RightToLeft = System.Windows.Forms.RightToLeft.No
         Me.LabelVersion.Size = New System.Drawing.Size(257, 17)
         Me.LabelVersion.TabIndex = 0
-        Me.LabelVersion.Text = "2026.02.15 Any CPU"
+        Me.LabelVersion.Text = "2027.01.01 Any CPU"
         Me.LabelVersion.TextAlign = System.Drawing.ContentAlignment.MiddleLeft
         '
         'LabelCopyright
@@ -120,7 +120,7 @@ Partial Class AboutBox1
         Me.LabelCopyright.Name = "LabelCopyright"
         Me.LabelCopyright.Size = New System.Drawing.Size(257, 17)
         Me.LabelCopyright.TabIndex = 0
-        Me.LabelCopyright.Text = "Copyright (c)2013-2026"
+        Me.LabelCopyright.Text = "Copyright (c)2013-2027"
         Me.LabelCopyright.TextAlign = System.Drawing.ContentAlignment.MiddleLeft
         '
         'LabelCompanyName

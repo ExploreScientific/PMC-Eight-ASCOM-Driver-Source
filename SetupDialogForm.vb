@@ -161,6 +161,7 @@ Public Class SetupDialogForm
     End Sub
 
     Private Sub SetupDialogForm_Load(sender As System.Object, e As System.EventArgs) Handles MyBase.Load ' Form load event handler
+        Label19.Text = BuildInfo.BuildDate & "  Any CPU" ' build date, stamped by the GenerateBuildDate target
         ' Retrieve current values of user settings from the ASCOM Profile 
         Using objSerial As New ASCOM.Utilities.Serial
             For Each item In objSerial.AvailableCOMPorts

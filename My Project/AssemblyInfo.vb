@@ -14,7 +14,7 @@ Imports System.Runtime.InteropServices
 <Assembly: AssemblyDescription("ASCOM Telescope driver for PMC-Eight")> 
 <Assembly: AssemblyCompany("Explore Scientific, LLC.")> 
 <Assembly: AssemblyProduct("ASCOM Telescope driver for PMC-Eight")> 
-<Assembly: AssemblyCopyright("Copyright © 2016, Explore Scientific, LLC.")> 
+<Assembly: AssemblyCopyright("Copyright © 2013-2027, Explore Scientific, LLC.")> 
 <Assembly: AssemblyTrademark("PMC-Eight Trademark, Explore Scientific, LLC.")>
 
 <Assembly: ComVisible(True)>

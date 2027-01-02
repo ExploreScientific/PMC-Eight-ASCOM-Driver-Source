@@ -9,6 +9,7 @@
             ApplicationTitle = System.IO.Path.GetFileNameWithoutExtension(My.Application.Info.AssemblyName)
         End If
         Me.Text = String.Format("About {0}", ApplicationTitle)
+        Me.LabelVersion.Text = BuildInfo.BuildDate.Replace(" ", ".") & " Any CPU" ' build date, stamped by the GenerateBuildDate target
         ' Initialize all of the text displayed on the About Box.
         ' TODO: Customize the application's assembly information in the "Application" pane of the project 
         '    properties dialog (under the "Project" menu).
