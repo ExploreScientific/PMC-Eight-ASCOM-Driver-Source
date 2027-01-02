@@ -231,6 +231,18 @@
     </BootstrapperPackage>
   </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.VisualBasic.targets" />
+  <!-- Stamp the build date into the assembly; shown on the setup dialog and About box -->
+  <Target Name="GenerateBuildDate" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <BuildDateText>$([System.DateTime]::Now.ToString('yyyy MM dd'))</BuildDateText>
+      <BuildDateFile>$(IntermediateOutputPath)BuildDate.g.vb</BuildDateFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BuildDateFile)" Overwrite="true" WriteOnlyWhenDifferent="true" Lines="' Generated at build time by the GenerateBuildDate target. Do not edit.;Friend Module BuildInfo;    Friend Const BuildDate As String = &quot;$(BuildDateText)&quot;;End Module" />
+    <ItemGroup>
+      <Compile Include="$(BuildDateFile)" />
+      <FileWrites Include="$(BuildDateFile)" />
+    </ItemGroup>
+  </Target>
   <!-- Deploy DLL to ASCOM Telescope folder then register from there -->
   <Target Name="AfterBuild" Condition="'$(SkipAscomRegistration)' != 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="C:\Program Files (x86)\Common Files\ASCOM\Telescope\" ContinueOnError="true" />

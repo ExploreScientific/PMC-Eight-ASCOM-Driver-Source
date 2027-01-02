@@ -1028,7 +1028,7 @@ Partial Class SetupDialogForm
         Me.Label16.Name = "Label16"
         Me.Label16.Size = New System.Drawing.Size(232, 13)
         Me.Label16.TabIndex = 25
-        Me.Label16.Text = "Copyright (c) 2013-2026 Explore Scientific, LLC."
+        Me.Label16.Text = "Copyright (c) 2013-2027 Explore Scientific, LLC."
         '
         'Label19
         '
@@ -1039,7 +1039,7 @@ Partial Class SetupDialogForm
         Me.Label19.Name = "Label19"
         Me.Label19.Size = New System.Drawing.Size(232, 18)
         Me.Label19.TabIndex = 26
-        Me.Label19.Text = "2026 02 15  Any CPU"
+        Me.Label19.Text = "2027 01 01  Any CPU"
         '
         'Label20
         '

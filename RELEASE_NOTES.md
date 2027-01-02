@@ -1,5 +1,13 @@
 # Release Notes
 
+## Unreleased
+
+Setup dialog and About box dates, from Wes McDonald.
+
+- **Fixed: the build date on the setup dialog and About box was stale.** It was hard-coded as `2026 02 15`. A new `GenerateBuildDate` MSBuild target writes the build date into `obj\<Config>\BuildDate.g.vb` before compiling, and both forms read it when they open. Every build, including the installer build, now shows the day it was built.
+- **Copyright years brought up to date.** Setup dialog and About box: 2013-2026 → 2013-2027. `AssemblyCopyright`: 2016 → 2013-2027.
+- **Unchanged:** `Driver.vb`, the version (`6.0.0.4`), and the `SkipAscomRegistration` packaging switch.
+
 ## 6.0.0.4
 
 Meridian sync correction from Wes McDonald, merged in [pull request #4](https://github.com/ExploreScientific/PMC-Eight-ASCOM-Driver-Source/pull/4).
